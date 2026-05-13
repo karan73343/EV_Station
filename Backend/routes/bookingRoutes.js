@@ -9,6 +9,9 @@ router.post('/create', auth, isUser, bookingController.createBooking);
 // Get user bookings
 router.get('/user-bookings', auth, isUser, bookingController.getUserBookings);
 
+// Get owner bookings
+router.get('/owner-bookings', auth, bookingController.getOwnerBookings);
+
 // Get booking details
 router.get('/:bookingId', auth, bookingController.getBookingDetails);
 
@@ -20,6 +23,9 @@ router.delete('/:bookingId', auth, isUser, bookingController.cancelBooking);
 
 // Get station bookings
 router.get('/station/:stationId', auth, bookingController.getStationBookings);
+
+// Respond to booking (Accept/Reject by station owner)
+router.put('/:bookingId/respond', auth, bookingController.respondToBooking);
 
 // Check slot availability
 router.get('/availability/check', bookingController.checkSlotAvailability);

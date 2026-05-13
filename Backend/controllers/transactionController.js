@@ -1,11 +1,12 @@
-const stripe = require('stripe')(process.env.STRIPE_SECRET_KEY);
+const Razorpay = require('razorpay');
+const crypto = require('crypto');
 const prisma = require('../config/database');
 
 class TransactionController {
-    // Create payment intent for Stripe
-    async createPaymentIntent(req, res) {
+    // Create Razorpay Order
+    async createRazorpayOrder(req, res) {
         try {
-            const { amount, bookingId, currency = 'inr' } = req.body;
+            const { amount, bookingId, currency = 'INR' } = req.body;
             const userId = req.user.userId;
 
             // Validate booking exists and belongs to user
@@ -21,126 +22,120 @@ class TransactionController {
                 });
             }
 
-            // Create payment intent with Stripe
-            const paymentIntent = await stripe.paymentIntents.create({
-                amount: Math.round(amount), // Amount in smallest currency unit (paise for INR)
-                currency: currency,
-                metadata: {
-                    bookingId: bookingId,
-                    userId: userId,
-                    stationName: booking.station.name
-                },
-                automatic_payment_methods: {
-                    enabled: true,
-                },
+            const razorpay = new Razorpay({
+                key_id: process.env.RAZORPAY_KEY_ID,
+                key_secret: process.env.RAZORPAY_KEY_SECRET,
             });
 
-            // Store payment intent in database
+            const options = {
+                amount: Math.round(amount * 100), // amount in smallest currency unit (paise)
+                currency: currency,
+                receipt: `rcpt_${bookingId.substring(0, 20)}`,
+                payment_capture: 1 // auto capture
+            };
+
+            const order = await razorpay.orders.create(options);
+
+            // Store pending transaction in database
             await prisma.transaction.create({
                 data: {
                     userId: userId,
                     bookingId: bookingId,
-                    amount: amount / 100, // Store in rupees
-                    currency: currency,
+                    amount: amount, 
                     type: 'PAYMENT',
-                    status: 'PENDING',
-                    paymentIntentId: paymentIntent.id,
-                    paymentMethod: 'STRIPE'
+                    status: 'PENDING'
                 }
             });
 
             res.status(200).json({
                 success: true,
-                clientSecret: paymentIntent.client_secret,
-                paymentIntentId: paymentIntent.id
+                orderId: order.id,
+                amount: order.amount,
+                currency: order.currency
             });
 
         } catch (error) {
-            console.error('Error creating payment intent:', error);
+            console.error('Error creating Razorpay order:', error);
             res.status(500).json({
                 success: false,
-                message: error.message || 'Failed to create payment intent'
+                message: error.message || 'Failed to create payment order'
             });
         }
     }
 
-    // Confirm payment after successful Stripe payment
-    async confirmPayment(req, res) {
+    // Verify Razorpay Payment Signature
+    async verifyRazorpayPayment(req, res) {
         try {
-            const { paymentIntentId, bookingId } = req.body;
+            const { razorpay_order_id, razorpay_payment_id, razorpay_signature, bookingId } = req.body;
             const userId = req.user.userId;
 
-            // Retrieve payment intent from Stripe
-            const paymentIntent = await stripe.paymentIntents.retrieve(paymentIntentId);
+            const sign = razorpay_order_id + "|" + razorpay_payment_id;
+            const expectedSign = crypto
+                .createHmac("sha256", process.env.RAZORPAY_KEY_SECRET)
+                .update(sign.toString())
+                .digest("hex");
 
-            if (paymentIntent.status !== 'succeeded') {
+            if (razorpay_signature === expectedSign) {
+                // Payment is verified
+                const transaction = await prisma.transaction.updateMany({
+                    where: {
+                        userId: userId,
+                        bookingId: bookingId
+                    },
+                    data: {
+                        status: 'COMPLETED'
+                    }
+                });
+
+                // Update booking status to confirmed
+                await prisma.booking.update({
+                    where: { id: bookingId },
+                    data: { 
+                        status: 'CONFIRMED',
+                        confirmedAt: new Date()
+                    }
+                });
+
+                // Generate simple QR code data
+                const qrData = {
+                    bookingId: bookingId,
+                    userId: userId,
+                    timestamp: new Date().toISOString()
+                };
+                
+                const qrCode = Buffer.from(JSON.stringify(qrData)).toString('base64');
+
+                // Update booking with QR code
+                await prisma.booking.update({
+                    where: { id: bookingId },
+                    data: { qrCode: qrCode }
+                });
+
+                // Create notification
+                await prisma.notification.create({
+                    data: {
+                        userId: userId,
+                        message: 'Payment successful! Your booking is confirmed.',
+                        type: 'PAYMENT_SUCCESS'
+                    }
+                });
+
+                return res.status(200).json({
+                    success: true,
+                    message: 'Payment verified successfully',
+                    data: { qrCode }
+                });
+            } else {
                 return res.status(400).json({
                     success: false,
-                    message: 'Payment not successful'
+                    message: 'Invalid signature sent!'
                 });
             }
-
-            // Update transaction status
-            const transaction = await prisma.transaction.updateMany({
-                where: {
-                    paymentIntentId: paymentIntentId,
-                    userId: userId,
-                    bookingId: bookingId
-                },
-                data: {
-                    status: 'COMPLETED',
-                    completedAt: new Date()
-                }
-            });
-
-            // Update booking status to confirmed
-            await prisma.booking.update({
-                where: { id: bookingId },
-                data: { 
-                    status: 'CONFIRMED',
-                    confirmedAt: new Date()
-                }
-            });
-
-            // Generate QR code for the booking
-            const qrData = {
-                bookingId: bookingId,
-                userId: userId,
-                timestamp: new Date().toISOString()
-            };
-            
-            // You can implement QR code generation here
-            const qrCode = Buffer.from(JSON.stringify(qrData)).toString('base64');
-
-            // Update booking with QR code
-            await prisma.booking.update({
-                where: { id: bookingId },
-                data: { qrCode: qrCode }
-            });
-
-            // Create notification
-            await prisma.notification.create({
-                data: {
-                    userId: userId,
-                    message: 'Payment successful! Your booking is confirmed.',
-                    type: 'PAYMENT_SUCCESS'
-                }
-            });
-
-            res.status(200).json({
-                success: true,
-                message: 'Payment confirmed successfully',
-                data: {
-                    transactionId: transaction.id,
-                    qrCode: qrCode
-                }
-            });
-
         } catch (error) {
-            console.error('Error confirming payment:', error);
+            console.error('Error verifying payment:', error);
             res.status(500).json({
                 success: false,
-                message: error.message || 'Failed to confirm payment'
+                message: error.message || 'Failed to verify payment'
             });
         }
     }
@@ -254,12 +249,8 @@ class TransactionController {
                     userId: userId,
                     bookingId: bookingId,
                     amount: refundAmount,
-                    currency: transaction.currency,
                     type: 'REFUND',
-                    status: 'COMPLETED',
-                    paymentIntentId: refund.id,
-                    paymentMethod: 'STRIPE',
-                    completedAt: new Date()
+                    status: 'COMPLETED'
                 }
             });
 

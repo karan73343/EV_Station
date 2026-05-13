@@ -1,7 +1,21 @@
 import { createSlice } from "@reduxjs/toolkit"
 
+const safeGetUser = () => {
+  try {
+    const userStr = localStorage.getItem("user");
+    if (!userStr) return null;
+    try {
+      return JSON.parse(userStr);
+    } catch (e) {
+      return null;
+    }
+  } catch (error) {
+    return null;
+  }
+};
+
 const initialState = {
-  user: localStorage.getItem("user") ? JSON.parse(localStorage.getItem("user")) : null,
+  user: safeGetUser(),
   loading: false,
 }
 

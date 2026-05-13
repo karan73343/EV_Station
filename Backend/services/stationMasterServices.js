@@ -24,39 +24,48 @@ class StationMasterServices {
     async createStationMaster(data) {
         console.log("Creating station master with data:", data);
         const {
-          name,
-          email,
-          password,
-          contactNumber,
-          accountType,
-          gender,
-          dateOfBirth,
-          stationId,
-          shift,
-          designation = "Station Master",
-          experience,
-          certification,
-          salary,
-          user
+            name,
+            email,
+            password,
+            contactNumber,
+            accountType,
+            gender,
+            dateOfBirth,
+            stationId,
+            shift,
+            designation = "Station Master",
+            experience,
+            certification,
+            salary,
+            user
         } = data;
-    
+
+        const normalizedName = (name || "").trim();
+        const normalizedEmail = (email || "").trim().toLowerCase();
+        const normalizedAccountType = (accountType || "").trim().toUpperCase();
+        const normalizedStationId = (stationId || "").trim();
+
+        if (!normalizedName || !normalizedEmail || !password || !normalizedAccountType || !normalizedStationId || !shift) {
+            throw new Error("Missing required employee fields");
+        }
+
         // Check if the user already exists
         const existingUser = await prisma.user.findUnique({
-          where: {
-            email: email,
-          },
+            where: {
+                email: normalizedEmail,
+            },
         });
         if (existingUser) {
-          throw new Error("User already exists with this email");
+            throw new Error("User already exists with this email");
         }
-    
-        if (accountType !== "STATIONMASTER") {
-          throw new Error("Invalid account type");
+
+        if (normalizedAccountType !== "STATIONMASTER") {
+            throw new Error("Invalid account type");
         }
 
         // Get station details for employee ID generation
         const station = await prisma.station.findUnique({
-            where: { id: stationId },
+            where: { id: normalizedStationId },
             select: { name: true }
         });
 
@@ -68,43 +77,54 @@ class StationMasterServices {
         const employeeId = this.generateEmployeeId(station.name);
         const tempPassword = password || this.generateTemporaryPassword();
         const hashedPassword = await bcrypt.hash(tempPassword, 10);
-        
-        const { stationMaster, stationMasterAdditionalInfo } = await prisma.$transaction(async (tx) => {
-          const stationMaster = await tx.user.create({
-            data: {
-              name,
-              email,
-              password: hashedPassword,
-              contactNumber,
-              accountType,
-              gender,
-              dateOfBirth,
-            },
-          });
-    
-          const stationMasterAdditionalInfo = await tx.stationMasterDetails.create({
-            data: {
-              userId: stationMaster.id,
-              stationId,
-              shift,
-              ownerId: user.userId,
-              employeeId,
-              designation,
-              experience: experience || 0,
-              certification,
-              salary,
-              isActive: true,
-              permissions: JSON.stringify({
+        const normalizedDesignation = designation ? designation.trim() : "Station Master";
+        const isStaff = normalizedDesignation.toLowerCase() === "staff";
+        const permissions = isStaff ?
+            {
+                canManagePorts: false,
+                canViewBookings: true,
+                canConfirmBookings: false,
+                canUpdatePortStatus: true,
+                canViewReports: false
+            } :
+            {
                 canManagePorts: true,
                 canViewBookings: true,
                 canConfirmBookings: true,
                 canUpdatePortStatus: true,
                 canViewReports: true
-              })
-            },
-          });
-    
-          return { stationMaster, stationMasterAdditionalInfo };
+            };
+
+        const { stationMaster, stationMasterAdditionalInfo } = await prisma.$transaction(async(tx) => {
+            const stationMaster = await tx.user.create({
+                data: {
+                    name: normalizedName,
+                    email: normalizedEmail,
+                    password: hashedPassword,
+                    contactNumber,
+                    accountType: normalizedAccountType,
+                    gender,
+                    dateOfBirth,
+                },
+            });
+
+            const stationMasterAdditionalInfo = await tx.stationMasterDetails.create({
+                data: {
+                    userId: stationMaster.id,
+                    stationId: normalizedStationId,
+                    shift,
+                    ownerId: user.userId,
+                    employeeId,
+                    designation: normalizedDesignation,
+                    experience: experience || 0,
+                    certification,
+                    salary,
+                    isActive: true,
+                    permissions: JSON.stringify(permissions)
+                },
+            });
+
+            return { stationMaster, stationMasterAdditionalInfo };
         });
 
         // Send credentials email
@@ -114,22 +134,22 @@ class StationMasterServices {
                 employeeId,
                 password: tempPassword,
                 stationName: station.name,
-                designation,
+                designation: normalizedDesignation,
                 shift
             });
         } catch (emailError) {
             console.error("Failed to send credentials email:", emailError);
             // Don't fail the creation if email fails
         }
-    
+
         return {
-          stationMaster,
-          stationMasterAdditionalInfo,
-          employeeId,
-          tempPassword: tempPassword // Return for immediate use if needed
+            stationMaster,
+            stationMasterAdditionalInfo,
+            employeeId,
+            tempPassword: tempPassword // Return for immediate use if needed
         };
-      }
-      async getStationMasterById(id) {
+    }
+    async getStationMasterById(id) {
         // Fetch the station master by ID
         const stationMaster = await prisma.user.findUnique({
             where: {
@@ -158,17 +178,19 @@ class StationMasterServices {
                 }
             },
         });
-    
+
         if (!stationMaster) {
             throw new Error("Station Master not found");
         }
-    
+
         return stationMaster;
     }
 
     async getAllStationMasters(ownerId, filters = {}) {
         const { stationId, isActive, page = 1, limit = 10 } = filters;
-        const skip = (page - 1) * limit;
+        const pageNumber = Number(page) || 1;
+        const limitNumber = Number(limit) || 10;
+        const skip = (pageNumber - 1) * limitNumber;
 
         const whereClause = {
             ownerId,
@@ -200,7 +222,7 @@ class StationMasterServices {
                 },
                 orderBy: { createdAt: 'desc' },
                 skip,
-                take: parseInt(limit)
+                take: limitNumber
             }),
             prisma.stationMasterDetails.count({ where: whereClause })
         ]);
@@ -208,23 +230,23 @@ class StationMasterServices {
         return {
             data: stationMasters,
             pagination: {
-                page: parseInt(page),
-                limit: parseInt(limit),
+                page: pageNumber,
+                limit: limitNumber,
                 total,
-                pages: Math.ceil(total / limit)
+                pages: Math.ceil(total / limitNumber)
             }
         };
     }
-    
+
     async updateStationMaster(id, updatedData) {
         // Update the station master details
-        const { 
-            name, 
-            email, 
-            contactNumber, 
-            gender, 
-            dateOfBirth, 
-            stationId, 
+        const {
+            name,
+            email,
+            contactNumber,
+            gender,
+            dateOfBirth,
+            stationId,
             shift,
             designation,
             experience,
@@ -233,7 +255,7 @@ class StationMasterServices {
             isActive,
             permissions
         } = updatedData;
-    
+
         const updatedStationMaster = await prisma.user.update({
             where: {
                 id: id,
@@ -246,7 +268,7 @@ class StationMasterServices {
                 dateOfBirth,
             },
         });
-    
+
         // Update station master additional details
         const updatedDetails = await prisma.stationMasterDetails.update({
             where: {
@@ -264,7 +286,7 @@ class StationMasterServices {
                 updatedAt: new Date()
             },
         });
-    
+
         return {
             user: updatedStationMaster,
             details: updatedDetails

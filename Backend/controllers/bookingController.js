@@ -79,6 +79,33 @@ class BookingController {
         }
     }
 
+    // Get owner bookings
+    async getOwnerBookings(req, res) {
+        try {
+            const ownerId = req.user.userId;
+            const { status, page = 1, limit = 20 } = req.query;
+            
+            const bookings = await bookingService.getOwnerBookings(
+                ownerId, 
+                status, 
+                parseInt(page), 
+                parseInt(limit)
+            );
+            
+            res.status(200).json({
+                success: true,
+                bookings: bookings.data,
+                pagination: bookings.pagination
+            });
+        } catch (error) {
+            console.error("Error fetching owner bookings:", error);
+            res.status(500).json({ 
+                success: false, 
+                message: error.message 
+            });
+        }
+    }
+
     // Get booking details
     async getBookingDetails(req, res) {
         try {
@@ -143,6 +170,36 @@ class BookingController {
             });
         } catch (error) {
             console.error("Error cancelling booking:", error);
+            res.status(500).json({ 
+                success: false, 
+                message: error.message 
+            });
+        }
+    }
+
+    // Respond to booking (Accept/Reject)
+    async respondToBooking(req, res) {
+        try {
+            const { bookingId } = req.params;
+            const { action } = req.body; // 'accept' or 'reject'
+            const userId = req.user.userId;
+            
+            if (!['accept', 'reject'].includes(action)) {
+                return res.status(400).json({
+                    success: false,
+                    message: "Action must be 'accept' or 'reject'"
+                });
+            }
+
+            const booking = await bookingService.respondToBooking(bookingId, userId, action);
+            
+            res.status(200).json({
+                success: true,
+                message: `Booking ${action}ed successfully`,
+                booking
+            });
+        } catch (error) {
+            console.error("Error responding to booking:", error);
             res.status(500).json({ 
                 success: false, 
                 message: error.message 

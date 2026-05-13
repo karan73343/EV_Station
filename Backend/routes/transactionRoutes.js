@@ -3,11 +3,11 @@ const router = express.Router();
 const transactionController = require('../controllers/transactionController');
 const { auth, isUser } = require('../middlewares/Auth');
 
-// Create payment intent
-router.post('/create-payment-intent', auth, isUser, transactionController.createPaymentIntent);
+// Create Razorpay order
+router.post('/create-razorpay-order', auth, isUser, transactionController.createRazorpayOrder);
 
-// Confirm payment
-router.post('/confirm-payment', auth, isUser, transactionController.confirmPayment);
+// Verify Razorpay payment
+router.post('/verify-razorpay-payment', auth, isUser, transactionController.verifyRazorpayPayment);
 
 // Get user transactions
 router.get('/user-transactions', auth, isUser, transactionController.getUserTransactions);

@@ -2,7 +2,7 @@
 const express = require('express');
 const router = express.Router();
 
-const { createUser, loginUser, forgotPassword, resetPassword, updateProfile, changePassword } = require('../controllers/authController');
+const { createUser, loginUser, forgotPassword, resetPassword, updateProfile, changePassword, logout } = require('../controllers/authController');
 const { auth } = require('../middlewares/Auth');
 
 
@@ -12,6 +12,9 @@ router.post('/register', createUser);
 
 // Login user
 router.post('/login', loginUser);
+
+// Logout user (protected route)
+router.post('/logout', auth, logout);
 
 // Forgot password
 router.post('/forgot-password', forgotPassword);

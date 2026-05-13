@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
-import { Calendar, Clock, Zap, MapPin, RefreshCw, X, CheckCircle, AlertCircle, Filter, Search, QrCode, Eye } from 'lucide-react';
+import { useNavigate } from 'react-router-dom';
+import { Calendar, Clock, Zap, MapPin, RefreshCw, X, CheckCircle, AlertCircle, Filter, Search, QrCode, Eye, Plus } from 'lucide-react';
 import { apiConnector } from '../../services/apiconnector';
 import { bookingEndpoints } from '../../services/api';
 import { toast } from 'react-toastify';
@@ -13,6 +14,7 @@ const MyBookings = () => {
   const [loading, setLoading] = useState(true);
   const [selectedBooking, setSelectedBooking] = useState(null);
   const [showQRModal, setShowQRModal] = useState(false);
+  const navigate = useNavigate();
 
   useEffect(() => {
     loadBookings();
@@ -210,7 +212,10 @@ const MyBookings = () => {
               </button>
             </>
           ) : (
-            <button className="w-full bg-blue-600 text-white px-4 py-2 rounded-lg hover:bg-blue-700 transition-colors font-medium">
+            <button 
+              onClick={() => navigate(`/u/book-slot/${booking.stationId}`)}
+              className="w-full bg-blue-600 text-white px-4 py-2 rounded-lg hover:bg-blue-700 transition-colors font-medium"
+            >
               Book Again
             </button>
           )}
@@ -223,7 +228,15 @@ const MyBookings = () => {
     <div className="min-h-screen bg-gray-50">
       {/* Header */}
       <div className="bg-white border-b border-gray-200 px-4 py-4 sticky top-0 z-10">
-        <h1 className="text-xl font-bold text-gray-900 mb-4">My Bookings</h1>
+        <div className="flex justify-between items-center mb-4">
+          <h1 className="text-xl font-bold text-gray-900">My Bookings</h1>
+          <button 
+            onClick={() => navigate('/dashboard/find')}
+            className="flex items-center gap-2 bg-blue-600 text-white px-4 py-2 rounded-lg hover:bg-blue-700 transition-colors font-medium shadow-sm"
+          >
+            <Plus className="w-4 h-4" /> Book New Slot
+          </button>
+        </div>
         
         {/* Search Bar */}
         <div className="relative mb-4">
@@ -320,6 +333,14 @@ const MyBookings = () => {
                 : "You don't have any past bookings yet."
               }
             </p>
+            {activeTab === 'upcoming' && (
+              <button 
+                onClick={() => navigate('/dashboard/find')}
+                className="mt-6 flex items-center gap-2 mx-auto bg-blue-600 text-white px-6 py-3 rounded-lg hover:bg-blue-700 transition-colors font-medium shadow-sm"
+              >
+                <Plus className="w-5 h-5" /> Find a Station to Book
+              </button>
+            )}
           </div>
         )}
       </div>

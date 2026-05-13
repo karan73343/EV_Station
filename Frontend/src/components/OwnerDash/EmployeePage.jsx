@@ -1,23 +1,25 @@
-import React, { useState, useEffect, use } from 'react';
+import React, { useState, useEffect } from 'react';
 import { Plus, X } from 'lucide-react';
 import { apiConnector } from '../../services/apiconnector';
-import { useSelector,useDispatch } from 'react-redux';
-import {stationEndpoints} from '../../services/api'
+import { useSelector, useDispatch } from 'react-redux';
+import { stationEndpoints, stationMasterEndpoints } from '../../services/api'
 import { addEmployees } from '../../services/operations/OwnerApi';
+
 export default function EmployeePage() {
   const dispatch=useDispatch()
   const { user } = useSelector((state) => state.profile);
   const { token } = useSelector((state) => state.auth);
   const [employees, setEmployees] = useState([]);
   const [showModal, setShowModal] = useState(false);
-  const [allStation,setAllStation]=useState([])
+  const [allStation, setAllStation] = useState([]);
+  const [isSubmitting, setIsSubmitting] = useState(false);
   const [newEmployee, setNewEmployee] = useState({
     name: '',
     email: '',
     setPassword: '',
     confirmPassword: '',
     contactNumber: '',
-    accountType: 'STATIONMASTER',
+    designation: 'Station Master',
     gender: '',
     dateOfBirth: '',
     stationId: '',
@@ -26,36 +28,40 @@ export default function EmployeePage() {
 
   const stationsWithoutManagers = ['Highway Rest Stop', 'Airport Terminal', 'University Campus'];
 
-  // 💾 Temporary dummy data
-  useEffect(() => {
-    const dummyEmployees = [
-      {
-        name: 'Alice Johnson',
-        email: 'alice@evcharge.com',
-        phone: '+1 (555) 123-4567',
-        station: 'Downtown Station',
-        joinDate: '6/15/2023',
-        shift: 'Morning (6AM–2PM)'
-      },
-      {
-        name: 'Bob Smith',
-        email: 'bob@evcharge.com',
-        phone: '+1 (555) 234-5678',
-        station: 'Mall Parking',
-        joinDate: '8/20/2023',
-        shift: 'Evening (2PM–10PM)'
-      },
-      {
-        name: 'Carol Davis',
-        email: 'carol@evcharge.com',
-        phone: '+1 (555) 345-6789',
-        station: 'Office Complex',
-        joinDate: '9/10/2023',
-        shift: 'Full Day (8AM–6PM)'
+  // Fetch all employees from database
+  const fetchAllEmployees = async () => {
+    try {
+      const response = await apiConnector(
+        "GET",
+        stationMasterEndpoints.GET_ALL_EMPLOYEES_API,
+        null,
+        {
+          Authorization: `Bearer ${token}`,
+        }
+      );
+      if (response?.data?.success && response?.data?.data) {
+        const employeesFromDB = response.data.data.map((emp) => ({
+          name: emp.user?.name || 'N/A',
+          email: emp.user?.email || 'N/A',
+          phone: emp.user?.contactNumber || 'N/A',
+          station: emp.station?.name || 'Unknown Station',
+          joinDate: new Date(emp.createdAt).toLocaleDateString(),
+          shift: emp.shift || 'N/A',
+          designation: emp.designation || 'Station Master',
+        }));
+        setEmployees(employeesFromDB);
       }
-    ];
-    setEmployees(dummyEmployees);
-  }, []);
+    } catch (err) {
+      console.error("Error fetching employees:", err);
+      setEmployees([]); // Show empty list if fetch fails
+    }
+  };
+
+  useEffect(() => {
+    if (token) {
+      fetchAllEmployees();
+    }
+  }, [token]);
 
   const fetchAllStations = async () => {
     try {
@@ -68,30 +74,66 @@ export default function EmployeePage() {
   };
   
   useEffect(() => {
+    const currentUserId = user?.id || user?.userId;
     fetchAllStations().then((data) => {
-      setAllStation(data);
-      // console.log("Stations inside then:", data);
+      setAllStation(currentUserId ? data.filter((station) => station.ownerId === currentUserId) : data);
     });
-  }, []);
+  }, [user]);
 
-  const handleAddEmployee = () => {
-    setEmployees([...employees, newEmployee]);
+  const handleAddEmployee = async () => {
+    // Validation
     if (newEmployee.setPassword !== newEmployee.confirmPassword) {
       alert("Passwords do not match");
       return;
     }
-    
-    setNewEmployee({
-      name: '',
-      email: '',
-      phone: '',
-      station: '',
-      joinDate: '',
-      shift: ''
-    });
-    dispatch(addEmployees(newEmployee,token))
-    console.log("object from newEnoiir",newEmployee)
-    setShowModal(false);
+
+    if (!newEmployee.name || !newEmployee.email || !newEmployee.stationId || !newEmployee.shift || !newEmployee.designation) {
+      alert("Please fill in all required employee details");
+      return;
+    }
+
+    setIsSubmitting(true);
+    try {
+      const response = await dispatch(addEmployees(newEmployee, token));
+      
+      if (!response?.data?.success) {
+        throw new Error(response?.data?.message || 'Employee add request failed');
+      }
+
+      // Add to employees list
+      const newEmpRecord = {
+        name: newEmployee.name,
+        email: newEmployee.email,
+        phone: newEmployee.contactNumber,
+        station: allStation.find((station) => station.id === newEmployee.stationId)?.name || newEmployee.stationId,
+        joinDate: new Date().toLocaleDateString(),
+        shift: newEmployee.shift,
+        designation: newEmployee.designation,
+      };
+      
+      setEmployees((prev) => [newEmpRecord, ...prev]);
+
+      // Clear form for next employee
+      setNewEmployee({
+        name: '',
+        email: '',
+        setPassword: '',
+        confirmPassword: '',
+        contactNumber: '',
+        designation: 'Station Master',
+        gender: '',
+        dateOfBirth: '',
+        stationId: '',
+        shift: '',
+      });
+
+      alert('Employee added successfully! Add another or close the modal.');
+    } catch (error) {
+      console.error('Failed to add employee:', error);
+      alert(error.response?.data?.message || error.message || 'Failed to add employee');
+    } finally {
+      setIsSubmitting(false);
+    }
   };
   
   return (
@@ -143,11 +185,11 @@ export default function EmployeePage() {
 
       {/* 👨‍💼 Employee Cards */}
       <div className="grid md:grid-cols-3 gap-6">
-        {employees.map((emp, i) => (
-          <div key={i} className="border rounded-lg p-4 shadow">
+        {employees.map((emp, index) => (
+          <div key={`${emp.email}-${index}`} className="border rounded-lg p-4 shadow">
             <h2 className="text-lg font-semibold">{emp.name}</h2>
             <div className="flex items-center gap-2 mt-1">
-              <span className="text-xs bg-black text-white px-2 py-0.5 rounded">Manager</span>
+              <span className="text-xs bg-black text-white px-2 py-0.5 rounded">{emp.designation || 'Station Master'}</span>
               <span className="text-xs bg-green-100 text-green-800 px-2 py-0.5 rounded">Active</span>
             </div>
             <p className="text-sm mt-2">{emp.email}</p>
@@ -178,8 +220,9 @@ export default function EmployeePage() {
       <form className="space-y-4">
         {/* Name */}
         <div>
-          <label className="block mb-1 text-sm font-medium">Full Name</label>
+          <div className="block mb-1 text-sm font-medium">Full Name</div>
           <input
+            id="employee-name"
             type="text"
             className="w-full border rounded-md px-3 py-2"
             value={newEmployee.name}
@@ -189,8 +232,9 @@ export default function EmployeePage() {
 
         {/* Email */}
         <div>
-          <label className="block mb-1 text-sm font-medium">Email</label>
+          <div className="block mb-1 text-sm font-medium">Email</div>
           <input
+            id="employee-email"
             type="email"
             className="w-full border rounded-md px-3 py-2"
             value={newEmployee.email}
@@ -201,8 +245,9 @@ export default function EmployeePage() {
         {/* Password */}
         <div className="grid grid-cols-2 gap-4">
           <div>
-            <label className="block mb-1 text-sm font-medium">Set Password</label>
+            <div className="block mb-1 text-sm font-medium">Set Password</div>
             <input
+              id="employee-password"
               type="password"
               className="w-full border rounded-md px-3 py-2"
               value={newEmployee.setPassword}
@@ -210,8 +255,9 @@ export default function EmployeePage() {
             />
           </div>
           <div>
-            <label className="block mb-1 text-sm font-medium">Confirm Password</label>
+            <div className="block mb-1 text-sm font-medium">Confirm Password</div>
             <input
+              id="employee-confirm-password"
               type="password"
               className="w-full border rounded-md px-3 py-2"
               value={newEmployee.confirmPassword}
@@ -222,8 +268,9 @@ export default function EmployeePage() {
 
         {/* Contact Number */}
         <div>
-          <label className="block mb-1 text-sm font-medium">Contact Number</label>
+          <div className="block mb-1 text-sm font-medium">Contact Number</div>
           <input
+            id="employee-contact-number"
             type="text"
             className="w-full border rounded-md px-3 py-2"
             value={newEmployee.contactNumber}
@@ -231,24 +278,25 @@ export default function EmployeePage() {
           />
         </div>
 
-        {/* Role + Gender */}
+        {/* Category + Gender */}
         <div className="grid grid-cols-2 gap-4">
           <div>
-            <label className="block mb-1 text-sm font-medium">Role</label>
+            <div className="block mb-1 text-sm font-medium">Employee Category</div>
             <select
+              id="employee-designation"
               className="w-full border rounded-md px-3 py-2"
-              value={newEmployee.accountType}
-              onChange={(e) => setNewEmployee({ ...newEmployee, accountType: e.target.value })}
+              value={newEmployee.designation}
+              onChange={(e) => setNewEmployee({ ...newEmployee, designation: e.target.value })}
             >
-              <option value="Manager">Manager</option>
               <option value="Station Master">Station Master</option>
               <option value="Staff">Staff</option>
             </select>
           </div>
 
           <div>
-            <label className="block mb-1 text-sm font-medium">Gender</label>
+            <div className="block mb-1 text-sm font-medium">Gender</div>
             <select
+              id="employee-gender"
               className="w-full border rounded-md px-3 py-2"
               value={newEmployee.gender}
               onChange={(e) => setNewEmployee({ ...newEmployee, gender: e.target.value })}
@@ -264,8 +312,9 @@ export default function EmployeePage() {
         {/* DOB + Station ID */}
         <div className="grid grid-cols-2 gap-4">
           <div>
-            <label className="block mb-1 text-sm font-medium">Date of Birth</label>
+            <div className="block mb-1 text-sm font-medium">Date of Birth</div>
             <input
+              id="employee-dob"
               type="date"
               className="w-full border rounded-md px-3 py-2"
               value={newEmployee.dateOfBirth}
@@ -274,43 +323,31 @@ export default function EmployeePage() {
           </div>
 
           <div>
-            <label className="block mb-1 text-sm font-medium">Station ID</label>
-            <input
-              type="text"
-              placeholder="Ex: 123"
+            <div className="block mb-1 text-sm font-medium">Station *</div>
+            <select
+              id="employee-station-select"
               className="w-full border rounded-md px-3 py-2"
               value={newEmployee.stationId}
               onChange={(e) => setNewEmployee({ ...newEmployee, stationId: e.target.value })}
-            />
+            >
+              <option value="">Select a station</option>
+              {
+                allStation.map((station) => (
+                  <option key={station.id} value={station.id}>
+                    {station.name}
+                  </option>
+                ))
+              }
+            </select>
           </div>
-
-
-          <div>
-  <label className="block mb-1 text-sm font-medium">Station</label>
-  <select
-    className="w-full border rounded-md px-3 py-2"
-    value={newEmployee.stationId}
-    onChange={(e) => setNewEmployee({ ...newEmployee, stationId: e.target.value })}
-  >
-    <option value="">Select a station</option>
-    {
-      allStation
-      .filter(station => station.ownerId === user.id)
-      .map((station) => (
-        <option key={station.id} value={station.id}>
-          {station.name}
-        </option>
-      ))
-    }
-  </select>
-</div>
 
         </div>
 
         {/* Shift */}
         <div>
-          <label className="block mb-1 text-sm font-medium">Shift</label>
+          <div className="block mb-1 text-sm font-medium">Shift</div>
           <select
+            id="employee-shift"
             className="w-full border rounded-md px-3 py-2"
             value={newEmployee.shift}
             onChange={(e) => setNewEmployee({ ...newEmployee, shift: e.target.value })}
@@ -326,10 +363,11 @@ export default function EmployeePage() {
         <div className="pt-4">
           <button
             type="button"
-            className="w-full bg-black text-white py-2 rounded-md hover:bg-gray-800"
+            className="w-full bg-black text-white py-2 rounded-md hover:bg-gray-800 disabled:opacity-50 disabled:cursor-not-allowed"
             onClick={handleAddEmployee}
+            disabled={isSubmitting}
           >
-            Add Employee
+            {isSubmitting ? 'Adding Employee...' : 'Add Employee'}
           </button>
         </div>
       </form>

@@ -1,3 +1,5 @@
+import React from 'react';
+
 // Google Maps API Loader with proper async handling
 class GoogleMapsLoader {
   constructor() {

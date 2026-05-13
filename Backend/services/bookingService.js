@@ -73,6 +73,7 @@ class BookingService {
                     data: {
                         id: slotId,
                         stationId: stationId,
+                        slotNumber: slotId.substring(0, 5), // Provide a default slot number
                         powerLevel: 50, // Default power level
                         type: 'CCS2_DC', // Default type
                         isOccupied: false
@@ -128,7 +129,10 @@ class BookingService {
                     slotId,
                     startTime: start,
                     endTime: end,
-                    status: 'PENDING'
+                    status: 'PENDING',
+                    estimatedCost: additionalData.estimatedCost,
+                    batteryLevel: additionalData.batteryLevel,
+                    portType: additionalData.portType
                 },
                 include: {
                     station: {
@@ -431,6 +435,98 @@ class BookingService {
         }
     }
 
+    // Respond to booking (Accept/Reject)
+    async respondToBooking(bookingId, userId, action) {
+        try {
+            const booking = await prisma.booking.findUnique({
+                where: { id: bookingId },
+                include: {
+                    station: {
+                        include: {
+                            stationMasters: true
+                        }
+                    },
+                    user: {
+                        select: {
+                            email: true,
+                            name: true
+                        }
+                    }
+                }
+            });
+
+            if (!booking) {
+                throw new Error("Booking not found");
+            }
+
+            // Verify user is owner or station master
+            const isOwner = booking.station.ownerId === userId;
+            const isStationMaster = booking.station.stationMasters.some(sm => sm.userId === userId && sm.isActive);
+            
+            if (!isOwner && !isStationMaster) {
+                throw new Error("Unauthorized to respond to this booking");
+            }
+
+            if (booking.status !== 'PENDING') {
+                throw new Error(`Cannot respond to a booking with status ${booking.status}`);
+            }
+
+            let newStatus;
+            let notificationMessage;
+
+            if (action === 'accept') {
+                newStatus = 'CONFIRMED';
+                notificationMessage = `Your booking for ${booking.station.name} has been confirmed!`;
+            } else if (action === 'reject') {
+                newStatus = 'CANCELLED'; // Use CANCELLED for rejected bookings to avoid schema changes
+                notificationMessage = `Your booking for ${booking.station.name} was rejected by the station owner.`;
+                
+                // Free up the slot and update station availability
+                await prisma.station.update({
+                    where: { id: booking.stationId },
+                    data: {
+                        availableSlots: {
+                            increment: 1
+                        }
+                    }
+                });
+            } else {
+                throw new Error("Invalid action. Must be 'accept' or 'reject'");
+            }
+
+            const updatedBooking = await prisma.booking.update({
+                where: { id: bookingId },
+                data: { status: newStatus }
+            });
+
+            // Create notification for the user
+            await prisma.notification.create({
+                data: {
+                    userId: booking.userId,
+                    message: notificationMessage,
+                    type: action === 'accept' ? 'BOOKING_CONFIRMATION' : 'BOOKING_CANCELLATION'
+                }
+            });
+
+            // Send email notification (optional but recommended)
+            const emailService = require('../utils/emailService');
+            try {
+                if (action === 'accept') {
+                   // QR code is generated and sent during creation, but we could send an explicit acceptance email
+                } else {
+                   // Could send cancellation email
+                }
+            } catch (emailError) {
+                console.error(`Failed to send booking ${action} email:`, emailError);
+            }
+
+            return updatedBooking;
+        } catch (error) {
+            console.error("Error responding to booking:", error);
+            throw new Error(error.message || "Failed to respond to booking");
+        }
+    }
+
     // Cancel booking
     async cancelBooking(bookingId, userId, reason) {
         try {
@@ -590,6 +686,78 @@ class BookingService {
         } catch (error) {
             console.error("Error fetching station bookings:", error);
             throw new Error("Failed to fetch station bookings");
+        }
+    }
+
+    // Get owner bookings (bookings for all stations owned by this user)
+    async getOwnerBookings(ownerId, status, page = 1, limit = 20) {
+        try {
+            const skip = (page - 1) * limit;
+            
+            const whereClause = {
+                station: {
+                    ownerId: ownerId
+                },
+                ...(status && { status })
+            };
+
+            const [bookings, total] = await Promise.all([
+                prisma.booking.findMany({
+                    where: whereClause,
+                    include: {
+                        user: {
+                            select: {
+                                id: true,
+                                name: true,
+                                email: true,
+                                contactNumber: true
+                            }
+                        },
+                        ev: {
+                            select: {
+                                brand: true,
+                                model: true,
+                                licensePlate: true
+                            }
+                        },
+                        station: {
+                            select: {
+                                name: true
+                            }
+                        },
+                        slot: {
+                            select: {
+                                type: true,
+                                powerLevel: true,
+                                slotNumber: true
+                            }
+                        },
+                        transaction: {
+                            select: {
+                                amount: true,
+                                status: true
+                            }
+                        }
+                    },
+                    orderBy: { createdAt: 'desc' },
+                    skip,
+                    take: limit
+                }),
+                prisma.booking.count({ where: whereClause })
+            ]);
+
+            return {
+                data: bookings,
+                pagination: {
+                    page,
+                    limit,
+                    total,
+                    pages: Math.ceil(total / limit)
+                }
+            };
+        } catch (error) {
+            console.error("Error fetching owner bookings:", error);
+            throw new Error("Failed to fetch owner bookings");
         }
     }
 

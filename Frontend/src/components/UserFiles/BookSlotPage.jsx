@@ -2,13 +2,18 @@ import React, { useState, useEffect } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { Star, MapPin, Clock, Zap, Car, Filter, Heart, QrCode, AlertCircle, CheckCircle, X, Phone, Wifi, Coffee, Shield, CreditCard, ArrowLeft, Navigation, Battery, Timer, Loader } from 'lucide-react';
 import { apiConnector } from '../../services/apiconnector';
-import { stationEndpoints, bookingEndpoints } from '../../services/api';
+import { stationEndpoints, bookingEndpoints, transactionEndpoints } from '../../services/endpoints';
 import { toast } from 'react-toastify';
-import { loadStripe } from '@stripe/stripe-js';
-import { Elements, CardElement, useStripe, useElements } from '@stripe/react-stripe-js';
-
-// Initialize Stripe
-const stripePromise = loadStripe(import.meta.env.VITE_STRIPE_PUBLISHABLE_KEY || 'pk_test_51Rtb4nAMChRfzUlUnzrwrUxFy7Mh7DDCR22eo52qiFbziYXI2V5DOW4LiKj8aQJR1GAe35vnHXS3DAR1yKcGfwVQ002kJnd72K');
+// Utility to load Razorpay script
+const loadRazorpayScript = () => {
+  return new Promise((resolve) => {
+    const script = document.createElement("script");
+    script.src = "https://checkout.razorpay.com/v1/checkout.js";
+    script.onload = () => resolve(true);
+    script.onerror = () => resolve(false);
+    document.body.appendChild(script);
+  });
+};
 const BookSlotPage = () => {
   const navigate = useNavigate();
   const [currentView, setCurrentView] = useState('stations'); // stations, booking, confirmation, waitlist
@@ -79,6 +84,21 @@ const BookSlotPage = () => {
         
         if (response.data && response.data.success) {
           const stationData = response.data.data;
+          
+          // Map chargingSlots to ports for the UI
+          if (stationData.chargingSlots && stationData.chargingSlots.length > 0) {
+             stationData.ports = stationData.chargingSlots.map(slot => ({
+                 id: slot.slotNumber || slot.id.substring(0, 5),
+                 type: slot.type || 'Unknown',
+                 power: `${slot.powerLevel || 50}kW`,
+                 status: slot.isOccupied ? 'occupied' : 'available',
+                 rate: slot.pricePerKwh || stationData.pricePerUnit || 8.5
+             }));
+          } else {
+             // Fallback to mock ports if no slots are available in the database
+             stationData.ports = station[0].ports;
+          }
+          
           setData(stationData);
           setSelectedStation(stationData);
         } else {
@@ -645,8 +665,6 @@ const BookSlotPage = () => {
 
   // Payment Component
   const PaymentForm = () => {
-    const stripe = useStripe();
-    const elements = useElements();
     const [processing, setProcessing] = useState(false);
 
     const handlePayment = async (event) => {
@@ -657,44 +675,106 @@ const BookSlotPage = () => {
       try {
         const charging = calculateCharging();
         
-        // Create booking directly (simplified for now)
+        // 1. Create booking (Pending)
         const bookingPayload = {
           stationId: selectedStation.id || stationId || '1',
-          evId: null, // Will be handled by backend
-          slotId: `${selectedPort.id}-${Date.now()}`, // Make slot ID unique
-          startTime: new Date(Date.now() + 1 * 60 * 1000).toISOString(), // Start 1 minute from now
+          evId: null,
+          slotId: `${selectedPort.id}-${Date.now()}`,
+          startTime: new Date(Date.now() + 1 * 60 * 1000).toISOString(),
           endTime: new Date(Date.now() + (charging.time + 1) * 60 * 1000).toISOString(),
           estimatedCost: charging.cost,
           batteryLevel: batteryLevel,
           portType: selectedPort.type
         };
 
-        console.log('Creating booking with payload:', bookingPayload);
-
         const bookingResponse = await apiConnector('POST', bookingEndpoints.CREATE_BOOKING_API, bookingPayload);
         
-        if (bookingResponse.data && bookingResponse.data.success) {
-          const booking = {
-            id: bookingResponse.data.data.bookingId,
-            station: selectedStation,
-            port: selectedPort,
-            estimatedTime: charging.time,
-            estimatedCost: charging.cost,
-            batteryLevel,
-            timestamp: new Date().toLocaleString(),
-            bookingData: bookingResponse.data.data.booking
-          };
-          
-          setBookingData(booking);
-          setCurrentView('confirmation');
-          setTimeRemaining(1800);
-          toast.success('Booking confirmed successfully!');
-        } else {
+        if (!bookingResponse.data || !bookingResponse.data.success) {
           throw new Error(bookingResponse.data?.message || 'Booking failed');
         }
+
+        const bookingId = bookingResponse.data.data.bookingId;
+
+        // 2. Load Razorpay script
+        const res = await loadRazorpayScript();
+        if (!res) {
+          throw new Error("Razorpay SDK failed to load. Are you online?");
+        }
+
+        // 3. Create Razorpay order
+        const orderResponse = await apiConnector('POST', transactionEndpoints.CREATE_RAZORPAY_ORDER_API, {
+          amount: charging.cost,
+          bookingId: bookingId,
+          currency: 'INR'
+        });
+
+        if (!orderResponse.data || !orderResponse.data.success) {
+          throw new Error("Failed to create payment order");
+        }
+
+        const { orderId, amount, currency } = orderResponse.data;
+
+        // 4. Initialize Razorpay Checkout
+        const options = {
+          key: import.meta.env.VITE_RAZORPAY_KEY_ID || "rzp_test_SoyNoq54iIY1vO", // Using actual test key
+          amount: amount.toString(),
+          currency: currency,
+          name: "EV Connect",
+          description: `Booking for ${selectedStation.name}`,
+          order_id: orderId,
+          handler: async function (response) {
+            try {
+              // 5. Verify payment
+              const verifyResponse = await apiConnector('POST', transactionEndpoints.VERIFY_RAZORPAY_PAYMENT_API, {
+                razorpay_order_id: response.razorpay_order_id,
+                razorpay_payment_id: response.razorpay_payment_id,
+                razorpay_signature: response.razorpay_signature,
+                bookingId: bookingId
+              });
+
+              if (verifyResponse.data && verifyResponse.data.success) {
+                const booking = {
+                  id: bookingId,
+                  station: selectedStation,
+                  port: selectedPort,
+                  estimatedTime: charging.time,
+                  estimatedCost: charging.cost,
+                  batteryLevel,
+                  timestamp: new Date().toLocaleString(),
+                  bookingData: bookingResponse.data.data.booking
+                };
+                
+                setBookingData(booking);
+                setCurrentView('confirmation');
+                setTimeRemaining(1800);
+                toast.success('Payment successful & Booking confirmed!');
+              } else {
+                toast.error("Payment verification failed.");
+              }
+            } catch (err) {
+              console.error(err);
+              toast.error("Payment verification failed. If deducted, it will be refunded.");
+            }
+          },
+          prefill: {
+            name: "EV User",
+            email: "user@example.com",
+            contact: "9999999999"
+          },
+          theme: {
+            color: "#2563eb" // Blue-600
+          }
+        };
+
+        const paymentObject = new window.Razorpay(options);
+        paymentObject.on('payment.failed', function (response){
+          toast.error("Payment failed! " + response.error.description);
+        });
+        paymentObject.open();
+
       } catch (error) {
         console.error('Payment error:', error);
-        toast.error(error.message || 'Failed to create booking. Please try again.');
+        toast.error(error.message || 'Failed to process payment. Please try again.');
       } finally {
         setProcessing(false);
       }
@@ -742,15 +822,15 @@ const BookSlotPage = () => {
             {/* Payment Method */}
             <div className="mb-6">
               <label className="block text-sm font-medium text-gray-700 mb-2">
-                Payment Method
+                Payment Gateway
               </label>
-              <div className="border border-gray-300 rounded-lg p-4 bg-gray-50">
+              <div className="border border-blue-200 rounded-lg p-4 bg-blue-50">
                 <div className="flex items-center gap-3">
-                  <CreditCard className="w-5 h-5 text-gray-600" />
-                  <span className="text-gray-700">Pay on Arrival (Cash/UPI)</span>
+                  <CreditCard className="w-5 h-5 text-blue-600" />
+                  <span className="text-blue-700 font-medium">Razorpay Secured Payment</span>
                 </div>
-                <p className="text-sm text-gray-500 mt-2">
-                  You can pay at the charging station using cash or UPI
+                <p className="text-sm text-blue-600/80 mt-2">
+                  Pay securely using UPI, Cards, NetBanking, or Wallets.
                 </p>
               </div>
             </div>
@@ -767,12 +847,12 @@ const BookSlotPage = () => {
               {processing ? (
                 <>
                   <Loader className="w-5 h-5 animate-spin" />
-                  Confirming Booking...
+                  Initializing Payment...
                 </>
               ) : (
                 <>
-                  <CheckCircle className="w-5 h-5" />
-                  Confirm Booking
+                  <CreditCard className="w-5 h-5" />
+                  Pay ₹{calculateCharging().cost}
                 </>
               )}
             </button>
@@ -1041,18 +1121,20 @@ const BookSlotPage = () => {
   }
 
   return (
-    <Elements stripe={stripePromise}>
-      <div className="min-h-screen bg-gray-50">
-        {/* Main Content */}
+    <div className="min-h-screen bg-gray-50">
+      {/* Main Content */}
+      {selectedStation ? (
+        <StationCard key={selectedStation.id || 'default'} station={selectedStation} />
+      ) : (
         <StationCard key={station[0].id} station={station[0]} />
+      )}
 
-        {/* Modals */}
-        {currentView === 'booking' && <PortSelection />}
-        {currentView === 'payment' && <PaymentForm />}
-        {currentView === 'confirmation' && <ConfirmationScreen />}
-        {showWaitlist && <WaitlistModal />}
-      </div>
-    </Elements>
+      {/* Modals */}
+      {currentView === 'booking' && <PortSelection />}
+      {currentView === 'payment' && <PaymentForm />}
+      {currentView === 'confirmation' && <ConfirmationScreen />}
+      {showWaitlist && <WaitlistModal />}
+    </div>
   );
 };
 

@@ -1,9 +1,24 @@
 import { createSlice } from "@reduxjs/toolkit";
 
+const safeGetToken = () => {
+  try {
+    const token = localStorage.getItem("token");
+    if (!token) return null;
+    try {
+      const parsed = JSON.parse(token);
+      return typeof parsed === 'string' ? parsed.replace(/"/g, '') : token.replace(/"/g, '');
+    } catch (e) {
+      return token.replace(/"/g, '');
+    }
+  } catch (error) {
+    return null;
+  }
+};
+
 const initialState = {
   signupData: null,
   loading: false,
-  token: localStorage.getItem("token") ? JSON.parse(localStorage.getItem("token")) : null,
+  token: safeGetToken(),
 };
 
 const authSlice = createSlice({

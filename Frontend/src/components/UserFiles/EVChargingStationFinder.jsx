@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import axios from 'axios';
 import { useSelector } from 'react-redux';
 import { Search, Clock, MapPin, ExternalLink, Navigation, Zap, Star, Filter, Loader, AlertCircle } from 'lucide-react';
@@ -19,6 +19,30 @@ export default function EVChargingStationFinder() {
   const [hasSearched, setHasSearched] = useState(false);
   const [loading, setLoading] = useState(false);
   const [errorMessage, setErrorMessage] = useState('');
+  const [initialLoadDone, setInitialLoadDone] = useState(false);
+
+  // Fetch all stations on mount
+  useEffect(() => {
+    const fetchAllStations = async () => {
+      if (initialLoadDone) return;
+      setLoading(true);
+      try {
+        const response = await apiConnector('GET', stationEndpoints.GET_ALL_STATION);
+        if (response.data && response.data.data) {
+          const allStations = response.data.data;
+          setStations(allStations);
+          setDisplayedStations(allStations);
+          setHasSearched(true); // Treat initial load as a search to display results
+        }
+      } catch (err) {
+        console.error('Error fetching all stations:', err);
+      } finally {
+        setLoading(false);
+        setInitialLoadDone(true);
+      }
+    };
+    fetchAllStations();
+  }, [initialLoadDone]);
 
   const handleBookSlot = (stationId) => {
     navigate(`/u/book-slot/${stationId}`); // using URL param
@@ -38,30 +62,37 @@ export default function EVChargingStationFinder() {
     setErrorMessage('');
   
     try {
-      // Use backend geocoding API instead of direct OpenStreetMap call
-      const geocodeResponse = await apiConnector(
-        'GET',
-        geocodingEndpoints.GEOCODE_ADDRESS_API,
-        null,
-        {},
-        { address: searchQuery }
-      );
-      
-      if (!geocodeResponse.data.success || !geocodeResponse.data.data) {
-        throw new Error('Location not found');
+      let lat = null;
+      let lng = null;
+
+      // Try geocoding first, but don't fail if it doesn't work (might be a station name)
+      try {
+        const geocodeResponse = await apiConnector(
+          'GET',
+          geocodingEndpoints.GEOCODE_ADDRESS_API,
+          null,
+          {},
+          { address: searchQuery }
+        );
+        
+        if (geocodeResponse.data.success && geocodeResponse.data.data) {
+          lat = geocodeResponse.data.data.latitude;
+          lng = geocodeResponse.data.data.longitude;
+          console.log("Geocoded coordinates:", { lat, lng });
+        }
+      } catch (geocodeErr) {
+        console.warn('Geocoding failed, proceeding with text search only', geocodeErr);
       }
 
-      const { latitude, longitude } = geocodeResponse.data.data;
-      console.log("Geocoded coordinates:", { latitude, longitude });
-
-      // Now search for stations near this location
+      // Search for stations near this location OR matching the search text
       const stationsResponse = await apiConnector(
         'POST',
         GET_STATION_BY_LOCATION,
         {
-          latitude: Number(latitude),
-          longitude: Number(longitude),
+          latitude: lat ? Number(lat) : null,
+          longitude: lng ? Number(lng) : null,
           radius: 100,
+          searchQuery: searchQuery
         }
       );
   

@@ -1,6 +1,7 @@
 import { Route, Routes } from "react-router-dom";
 import Homepage from './components/Pages/Homepage';
 import Login from './components/Authenication/Login';
+import EnhancedRegistration from './components/Authentication/EnhancedRegistration';
 import PrivateRoute from './components/Authenication/PrivateRoute';
 import Dashboard from './components/UserFiles/Dashboard';
 import Test from './components/UserFiles/Test';
@@ -20,6 +21,7 @@ import EVAccessLogs from './components/StationMaster/EVAccessLogs';
 import BookSlotPage from './components/UserFiles/BookSlotPage';
 import StationDirectionPage from './components/UserFiles/StationDirectionPage';
 import ProfileManagement from './components/UserFiles/ProfileManagement';
+import AdminDashboard from './components/AdminDash/AdminDashboard';
 import { ToastContainer } from 'react-toastify';
 import 'react-toastify/dist/ReactToastify.css';
 function App() {
@@ -30,7 +32,7 @@ function App() {
         <Routes>
           <Route path="/" element={<Homepage />} />
           <Route path="/login" element={<Login />} />
-          <Route path="/signup" element={<Login />} />
+          <Route path="/signup" element={<EnhancedRegistration />} />
           {/* <Route path="/dashboard" element={<EVDashboard />} /> */}
 
           <Route
@@ -59,6 +61,7 @@ function App() {
             <Route path="/dashboard/profile-management" element={<ProfileManagement />} />
             <Route path="/u/book-slot/:stationId" element={<BookSlotPage />} />
             <Route path="/u/get-direction" element={<StationDirectionPage />} />
+            <Route path="dashboard/adminDashboard" element={<AdminDashboard />} />
           </Route>
 
         </Routes>

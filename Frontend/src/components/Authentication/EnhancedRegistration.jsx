@@ -2,11 +2,14 @@ import React, { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { Eye, EyeOff, User, Mail, Phone, Calendar, UserCheck, Building, Wrench } from 'lucide-react';
 import { toast } from 'react-toastify';
+import { useDispatch } from 'react-redux';
 import { apiConnector } from '../../services/apiconnector';
 import { authEndpoints } from '../../services/api';
+import { login } from '../../services/operations/authAPI';
 
 const EnhancedRegistration = () => {
   const navigate = useNavigate();
+  const dispatch = useDispatch();
   const [loading, setLoading] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
@@ -24,7 +27,7 @@ const EnhancedRegistration = () => {
   const accountTypes = [
     { value: 'USER', label: 'EV Owner', icon: User, description: 'Book charging slots for your electric vehicle' },
     { value: 'OWNER', label: 'Station Owner', icon: Building, description: 'Manage charging stations and employees' },
-    { value: 'STATIONMASTER', label: 'Station Master', icon: Wrench, description: 'Operate and maintain charging stations' }
+    { value: 'ADMIN', label: 'Administrator', icon: UserCheck, description: 'Manage the entire EV Connect platform' }
   ];
 
   const handleInputChange = (e) => {
@@ -83,33 +86,13 @@ const EnhancedRegistration = () => {
     setLoading(true);
     
     try {
-      const response = await apiConnector('POST', authEndpoints.REGISTER_API, formData);
+      const response = await apiConnector('POST', authEndpoints.SIGNUP_API, formData);
       
-      if (response.data.message === 'User created successfully') {
+      if (response?.data?.success) {
         toast.success('Registration successful! Welcome to EV Connect!');
         
         // Auto-login after successful registration
-        const loginResponse = await apiConnector('POST', authEndpoints.LOGIN_API, {
-          email: formData.email,
-          password: formData.password
-        });
-        
-        if (loginResponse.data.token) {
-          localStorage.setItem('token', loginResponse.data.token);
-          localStorage.setItem('user', JSON.stringify(loginResponse.data.user));
-          
-          // Redirect based on account type
-          switch (formData.accountType) {
-            case 'OWNER':
-              navigate('/dashboard/ownerDashboard');
-              break;
-            case 'STATIONMASTER':
-              navigate('/dashboard/stationMasterDashboard');
-              break;
-            default:
-              navigate('/dashboard/userDashboard');
-          }
-        }
+        dispatch(login(formData.email, formData.password, navigate));
       }
     } catch (error) {
       console.error('Registration error:', error);
@@ -264,9 +247,9 @@ const EnhancedRegistration = () => {
                 required
               >
                 <option value="">Select Gender</option>
-                <option value="MALE">Male</option>
-                <option value="FEMALE">Female</option>
-                <option value="OTHER">Other</option>
+                <option value="Male">Male</option>
+                <option value="Female">Female</option>
+                <option value="Other">Other</option>
               </select>
             </div>
 

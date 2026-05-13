@@ -1,13 +1,14 @@
 const stationMasterService = require('../services/stationMasterServices');
 const qrCodeService = require('../services/qrCodeService');
 
-class StationMasterController{
-    async createStationMaster(req,res){
-        try{
+class StationMasterController {
+    async createStationMaster(req, res) {
+        try {
             const {
                 name,
                 email,
                 setPassword,
+                password,
                 contactNumber,
                 accountType,
                 gender,
@@ -19,11 +20,11 @@ class StationMasterController{
                 certification,
                 salary
             } = req.body;
-            
-            const stationMaster= await stationMasterService.createStationMaster({
+
+            const stationMaster = await stationMasterService.createStationMaster({
                 name,
                 email,
-                password:setPassword,
+                password: setPassword || password,
                 contactNumber,
                 accountType,
                 gender,
@@ -34,17 +35,16 @@ class StationMasterController{
                 experience,
                 certification,
                 salary,
-                user:req.user,
+                user: req.user,
             })
-            
+
             return res.status(201).json({
-                message:"Station Master Created Successfully",
+                message: "Station Master Created Successfully",
                 data: stationMaster,
-                success:true
+                success: true
             });
-        }
-        catch(error){
-            return res.status(400).json({success:false,message:error.message});
+        } catch (error) {
+            return res.status(400).json({ success: false, message: error.message });
         }
     }
 
@@ -52,9 +52,9 @@ class StationMasterController{
         try {
             const ownerId = req.user.userId;
             const filters = req.query;
-            
+
             const result = await stationMasterService.getAllStationMasters(ownerId, filters);
-            
+
             return res.status(200).json({
                 success: true,
                 message: "Station Masters retrieved successfully",
@@ -74,44 +74,44 @@ class StationMasterController{
             const { id } = req.params;
             const stationMaster = await stationMasterService.getStationMasterById(id);
             if (!stationMaster) {
-                return res.status(404).json({ 
+                return res.status(404).json({
                     success: false,
-                    message: "Station Master not found" 
+                    message: "Station Master not found"
                 });
             }
-            return res.status(200).json({ 
+            return res.status(200).json({
                 success: true,
-                message: "Station Master retrieved successfully", 
-                data: stationMaster 
+                message: "Station Master retrieved successfully",
+                data: stationMaster
             });
         } catch (error) {
-            return res.status(400).json({ 
+            return res.status(400).json({
                 success: false,
-                message: error.message 
+                message: error.message
             });
         }
     }
-    
+
     async updateStationMaster(req, res) {
         try {
             const { id } = req.params;
             const updatedData = req.body;
             const updatedStationMaster = await stationMasterService.updateStationMaster(id, updatedData);
             if (!updatedStationMaster) {
-                return res.status(404).json({ 
+                return res.status(404).json({
                     success: false,
-                    message: "Station Master not found" 
+                    message: "Station Master not found"
                 });
             }
-            return res.status(200).json({ 
+            return res.status(200).json({
                 success: true,
-                message: "Station Master updated successfully", 
-                data: updatedStationMaster 
+                message: "Station Master updated successfully",
+                data: updatedStationMaster
             });
         } catch (error) {
-            return res.status(400).json({ 
+            return res.status(400).json({
                 success: false,
-                message: error.message 
+                message: error.message
             });
         }
     }
@@ -120,9 +120,9 @@ class StationMasterController{
         try {
             const { id } = req.params;
             const ownerId = req.user.userId;
-            
+
             const result = await stationMasterService.deleteStationMaster(id, ownerId);
-            
+
             return res.status(200).json({
                 success: true,
                 message: result.message
@@ -139,7 +139,7 @@ class StationMasterController{
         try {
             const { stationId } = req.params;
             const stationMasters = await stationMasterService.getStationMastersByStation(stationId);
-            
+
             return res.status(200).json({
                 success: true,
                 message: "Station Masters retrieved successfully",
@@ -158,9 +158,9 @@ class StationMasterController{
             const { id } = req.params;
             const { permissions } = req.body;
             const ownerId = req.user.userId;
-            
+
             const result = await stationMasterService.updateStationMasterPermissions(id, permissions, ownerId);
-            
+
             return res.status(200).json({
                 success: true,
                 message: "Permissions updated successfully",
@@ -178,7 +178,7 @@ class StationMasterController{
         try {
             const userId = req.user.userId;
             const dashboardData = await stationMasterService.getStationMasterDashboardData(userId);
-            
+
             return res.status(200).json({
                 success: true,
                 message: "Dashboard data retrieved successfully",
@@ -196,9 +196,9 @@ class StationMasterController{
         try {
             const { qrCodeData } = req.body;
             const stationMasterId = req.user.userId;
-            
+
             const result = await qrCodeService.verifyQRCode(qrCodeData, stationMasterId);
-            
+
             return res.status(200).json({
                 success: result.valid,
                 message: result.message,
@@ -217,9 +217,9 @@ class StationMasterController{
             const { bookingId } = req.params;
             const { slotId } = req.body;
             const stationMasterId = req.user.userId;
-            
+
             const result = await qrCodeService.confirmBookingViaQR(bookingId, stationMasterId, slotId);
-            
+
             return res.status(200).json({
                 success: result.success,
                 message: result.message,
@@ -238,9 +238,9 @@ class StationMasterController{
             const { bookingId } = req.params;
             const completionData = req.body;
             const stationMasterId = req.user.userId;
-            
+
             const result = await qrCodeService.completeChargingSession(bookingId, stationMasterId, completionData);
-            
+
             return res.status(200).json({
                 success: result.success,
                 message: result.message,

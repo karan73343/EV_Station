@@ -13,11 +13,14 @@ export const authEndpoints = {
 // Station endpoints
 export const stationEndpoints = {
   GET_ALL_STATIONS_API: BASE_URL + "/stations",
-  GET_STATION_BY_ID_API: BASE_URL + "/stations",
+  GET_STATION_BY_ID_API: BASE_URL + "/stations/getStationById",
   CREATE_STATION_API: BASE_URL + "/stations/create",
   UPDATE_STATION_API: BASE_URL + "/stations",
   DELETE_STATION_API: BASE_URL + "/stations",
   GET_OWNER_STATIONS_API: BASE_URL + "/stations/owner-stations",
+  GET_PENDING_STATIONS_API: BASE_URL + "/stations/pending",
+  VERIFY_STATION_API: BASE_URL + "/stations/verify",
+  ADMIN_DELETE_STATION_API: BASE_URL + "/stations/admin/deleteStation",
   SEARCH_STATIONS_API: BASE_URL + "/stations/search",
   GET_NEARBY_STATIONS_API: BASE_URL + "/stations/nearby",
 };
@@ -38,6 +41,7 @@ export const evEndpoints = {
 export const bookingEndpoints = {
   CREATE_BOOKING_API: BASE_URL + "/bookings/create",
   GET_USER_BOOKINGS_API: BASE_URL + "/bookings/user-bookings",
+  GET_OWNER_BOOKINGS_API: BASE_URL + "/bookings/owner-bookings",
   GET_BOOKING_BY_ID_API: BASE_URL + "/bookings",
   UPDATE_BOOKING_API: BASE_URL + "/bookings",
   CANCEL_BOOKING_API: BASE_URL + "/bookings",
@@ -48,8 +52,8 @@ export const bookingEndpoints = {
 
 // Transaction endpoints
 export const transactionEndpoints = {
-  CREATE_PAYMENT_INTENT_API: BASE_URL + "/transactions/create-payment-intent",
-  CONFIRM_PAYMENT_API: BASE_URL + "/transactions/confirm-payment",
+  CREATE_RAZORPAY_ORDER_API: BASE_URL + "/transactions/create-razorpay-order",
+  VERIFY_RAZORPAY_PAYMENT_API: BASE_URL + "/transactions/verify-razorpay-payment",
   GET_USER_TRANSACTIONS_API: BASE_URL + "/transactions/user-transactions",
   PROCESS_REFUND_API: BASE_URL + "/transactions/refund",
   APPLY_PENALTY_API: BASE_URL + "/transactions/penalty",

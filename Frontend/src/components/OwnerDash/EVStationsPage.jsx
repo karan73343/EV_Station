@@ -42,26 +42,31 @@ export default function EVStationsPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   
-  useEffect(() => {
-    const fetchStationData = async () => {
-      try {
-        setLoading(true);
-        const response = await apiConnector("GET", stationEndpoints.GET_ALL_STATION);
-        if (response.data && response.data.data) {
-          setStations(response.data.data);
-        } else {
-          setStations([]);
-        }
-      } catch (err) {
-        console.error("Error fetching stations:", err);
-        setError(err.message || "Something went wrong");
+  const fetchStationData = async () => {
+    try {
+      setLoading(true);
+      const response = await apiConnector("GET", stationEndpoints.GET_OWNER_STATIONS_API, null, {
+        Authorization: `Bearer ${token}`
+      });
+      if (response.data && response.data.data) {
+        setStations(response.data.data);
+      } else {
         setStations([]);
-      } finally {
-        setLoading(false);
       }
-    };
-    fetchStationData();
-  }, []);
+    } catch (err) {
+      console.error("Error fetching stations:", err);
+      setError(err.message || "Something went wrong");
+      setStations([]);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    if (token) {
+      fetchStationData();
+    }
+  }, [token]);
 
 console.log("object from station",stations)
   const requestSort = (key) => {
@@ -74,20 +79,22 @@ console.log("object from station",stations)
 
   
 
-  const handleAddStation = () => {
-    const station = {
-      id: stations.length + 1,
+  const handleAddStation = async () => {
+    const stationPayload = {
       ...newStation,
-      status: 'Active',
-      activeCharging: 0
+      totalSlots: Number(newStation.totalSlots),
     };
-    setStations([...stations, station]);
-    setNewStation({
-      location: '', totalSlots: '', stationMaster: '', name: '', companyName: '',
-      ownerType: 'INDIVIDUAL', contact: '', address: '', district: '', state: '', pincode: '', latitude: '', longitude: ''
-    });
-    dispatch(addingStation(station, token));
     setShowAddStationModal(false);
+    try {
+      await dispatch(addingStation(stationPayload, token));
+      await fetchStationData();
+      setNewStation({
+        location: '', totalSlots: '', stationMaster: '', name: '', companyName: '',
+        ownerType: 'INDIVIDUAL', contact: '', address: '', district: '', state: '', pincode: '', latitude: '', longitude: ''
+      });
+    } catch (err) {
+      console.error("Error adding station:", err);
+    }
   };
 
   // Loading state
@@ -220,7 +227,7 @@ console.log("object from station",stations)
                       </div>
                     </td>
                     <td className="px-6 py-4">
-                      <StatusBadge status={station?.availableSlots > 0 ? 'Active' : 'Full'} />
+                      <StatusBadge status={station?.isVerified === false ? 'Pending Approval' : (station?.availableSlots > 0 ? 'Active' : 'Full')} />
                     </td>
                     <td className="px-6 py-4">
                       <div className="text-sm">
@@ -362,6 +369,8 @@ function StatusBadge({ status }) {
     colorClasses = 'bg-green-100 text-green-800';
   } else if (status === 'Maintenance') {
     colorClasses = 'bg-yellow-100 text-yellow-800';
+  } else if (status === 'Pending Approval') {
+    colorClasses = 'bg-amber-100 text-amber-800 border border-amber-300';
   } else if (status === 'Inactive' || status === 'Full') {
     colorClasses = 'bg-red-100 text-red-800';
   }

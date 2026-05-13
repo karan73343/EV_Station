@@ -1,6 +1,27 @@
-import React from "react";
+import React, { useState, useEffect } from "react";
+import { apiConnector } from "../../services/apiconnector";
+import { bookingEndpoints } from "../../services/endpoints";
 
 const Dashboard1 = () => {
+  const [recentBookings, setRecentBookings] = useState([]);
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    const fetchBookings = async () => {
+      try {
+        const response = await apiConnector("GET", bookingEndpoints.GET_OWNER_BOOKINGS_API + "?limit=4");
+        if (response.data.success) {
+          setRecentBookings(response.data.bookings);
+        }
+      } catch (error) {
+        console.error("Failed to fetch owner bookings:", error);
+      } finally {
+        setLoading(false);
+      }
+    };
+    fetchBookings();
+  }, []);
+
   return (
     <div className="p-6 space-y-6 bg-gray-50 min-h-screen w-full">
       {/* Header */}
@@ -71,26 +92,28 @@ const Dashboard1 = () => {
       <div className="grid md:grid-cols-2 gap-4">
         {/* Transactions */}
         <div className="bg-white p-4 rounded-lg shadow">
-          <h2 className="font-semibold mb-2">Recent Transactions</h2>
-          <p className="text-sm text-gray-500 mb-4">Latest charging session transactions</p>
-          {[
-            { name: "Downtown Station", id: "TXN001", time: "2 hours ago", amount: "$45.5", status: "success" },
-            { name: "Mall Parking", id: "TXN002", time: "3 hours ago", amount: "$32.75", status: "success" },
-            { name: "Highway Rest Stop", id: "TXN003", time: "4 hours ago", amount: "$67.2", status: "failed" },
-            { name: "Office Complex", id: "TXN004", time: "5 hours ago", amount: "$28.9", status: "success" },
-          ].map((txn, idx) => (
-            <div key={idx} className="flex justify-between items-center mb-2">
-              <div>
-                <p className="font-medium">{txn.name}</p>
-                <p className="text-xs text-gray-500">{txn.id} · {txn.time}</p>
+          <h2 className="font-semibold mb-2">Recent Bookings</h2>
+          <p className="text-sm text-gray-500 mb-4">Latest charging session bookings</p>
+          {loading ? (
+            <p className="text-sm text-gray-500">Loading...</p>
+          ) : recentBookings.length > 0 ? (
+            recentBookings.map((booking, idx) => (
+              <div key={idx} className="flex justify-between items-center mb-4 border-b border-gray-100 pb-2 last:border-0">
+                <div>
+                  <p className="font-medium">{booking.station?.name || "Unknown Station"}</p>
+                  <p className="text-xs text-gray-500">User: {booking.user?.name} ({booking.user?.email})</p>
+                  <p className="text-xs text-gray-400">ID: {booking.id.substring(0, 8)} · {new Date(booking.createdAt).toLocaleString()}</p>
+                </div>
+                <div className="flex items-center gap-2">
+                  <p className="font-semibold">₹{booking.transaction?.amount || 0}</p>
+                  <span className={`text-xs px-2 py-0.5 rounded-full ${booking.status === 'CONFIRMED' || booking.status === 'CHARGING_DONE' ? 'bg-green-100 text-green-700' : booking.status === 'CANCELLED' ? 'bg-red-100 text-red-600' : 'bg-yellow-100 text-yellow-700'}`}>{booking.status}</span>
+                </div>
               </div>
-              <div className="flex items-center gap-2">
-                <p className="font-semibold">{txn.amount}</p>
-                <span className={`text-xs px-2 py-0.5 rounded-full ${txn.status === 'success' ? 'bg-black text-white' : 'bg-red-100 text-red-600'}`}>{txn.status}</span>
-              </div>
-            </div>
-          ))}
-          <button className="text-blue-600 text-sm mt-2">View All Transactions</button>
+            ))
+          ) : (
+            <p className="text-sm text-gray-500">No recent bookings found.</p>
+          )}
+          <button className="text-blue-600 text-sm mt-2">View All Bookings</button>
         </div>
 
         {/* Alerts */}

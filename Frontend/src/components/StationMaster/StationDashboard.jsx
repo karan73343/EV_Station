@@ -1,5 +1,8 @@
-import React from 'react';
-import { Users, Zap, Activity, Battery, AlertTriangle, Clock, MessageCircle } from 'lucide-react';
+import React, { useState, useEffect } from 'react';
+import { Users, Zap, Activity, Battery, AlertTriangle, Clock, MessageCircle, Check, X } from 'lucide-react';
+import { apiConnector } from '../../services/apiconnector';
+import { stationEndpoints, bookingEndpoints } from '../../services/api';
+import { toast } from 'react-toastify';
 
 export default function StationDashboard() {
   const chargers = [
@@ -16,6 +19,54 @@ export default function StationDashboard() {
     { type: 'warning', title: 'Payment system slow response', time: '09:15 AM', icon: Clock },
     { type: 'info', title: 'Customer complaint - CH-003', time: '08:45 AM', icon: MessageCircle }
   ];
+
+  const [pendingBookings, setPendingBookings] = useState([]);
+  const [loadingBookings, setLoadingBookings] = useState(false);
+  const [stationId, setStationId] = useState(null);
+
+  useEffect(() => {
+    fetchStationAndBookings();
+  }, []);
+
+  const fetchStationAndBookings = async () => {
+    try {
+      setLoadingBookings(true);
+      // Fetch stations to get the station ID
+      const stationRes = await apiConnector("GET", stationEndpoints.GET_ALL_STATION);
+      let targetStationId = null;
+      
+      if (stationRes.data && stationRes.data.data && stationRes.data.data.length > 0) {
+        targetStationId = stationRes.data.data[0].id; // Just use the first station for now
+        setStationId(targetStationId);
+      }
+
+      if (targetStationId) {
+        // Fetch pending bookings for this station
+        const bookingRes = await apiConnector("GET", `${bookingEndpoints.GET_STATION_BOOKINGS_API}/${targetStationId}?status=PENDING`);
+        if (bookingRes.data && bookingRes.data.success) {
+          setPendingBookings(bookingRes.data.bookings || []);
+        }
+      }
+    } catch (error) {
+      console.error("Error fetching bookings:", error);
+    } finally {
+      setLoadingBookings(false);
+    }
+  };
+
+  const handleRespondBooking = async (bookingId, action) => {
+    try {
+      const response = await apiConnector("PUT", `${bookingEndpoints.RESPOND_BOOKING_API}/${bookingId}/respond`, { action });
+      if (response.data.success) {
+        toast.success(`Booking ${action}ed successfully!`);
+        // Remove the booking from the pending list
+        setPendingBookings(prev => prev.filter(b => b.id !== bookingId));
+      }
+    } catch (error) {
+      console.error(`Error ${action}ing booking:`, error);
+      toast.error(error?.response?.data?.message || `Failed to ${action} booking`);
+    }
+  };
 
   const getStatusColor = (status) => {
     switch (status) {
@@ -146,6 +197,59 @@ export default function StationDashboard() {
               })}
             </div>
           </div>
+        </div>
+
+        {/* Pending Bookings Section */}
+        <div className="mt-8 bg-white rounded-xl p-6 border border-gray-200">
+          <div className="mb-6">
+            <h2 className="text-xl font-semibold text-gray-900 mb-1">Pending Booking Requests</h2>
+            <p className="text-gray-500 text-sm">Review and accept or reject incoming bookings</p>
+          </div>
+          
+          {loadingBookings ? (
+            <div className="text-center py-4">Loading bookings...</div>
+          ) : pendingBookings.length === 0 ? (
+            <div className="text-center py-8 text-gray-500">
+              No pending booking requests at this time.
+            </div>
+          ) : (
+            <div className="space-y-4">
+              {pendingBookings.map((booking) => (
+                <div key={booking.id} className="flex items-center justify-between p-4 border border-gray-100 rounded-lg bg-gray-50">
+                  <div className="flex-1">
+                    <div className="flex items-center gap-2 mb-1">
+                      <span className="font-semibold text-gray-900">{booking.user?.name || 'Unknown User'}</span>
+                      <span className="text-sm text-gray-500">({booking.user?.email || 'No email'})</span>
+                    </div>
+                    <div className="text-sm text-gray-600 flex flex-wrap gap-x-4 gap-y-1">
+                      <div className="flex items-center gap-1">
+                        <Clock className="w-4 h-4" /> 
+                        {new Date(booking.startTime).toLocaleTimeString([], {hour: '2-digit', minute: '2-digit'})} - {new Date(booking.endTime).toLocaleTimeString([], {hour: '2-digit', minute: '2-digit'})}
+                      </div>
+                      <div>• Date: {new Date(booking.startTime).toLocaleDateString()}</div>
+                      {booking.ev && (
+                        <div>• EV: {booking.ev.brand} {booking.ev.model} ({booking.ev.licensePlate})</div>
+                      )}
+                    </div>
+                  </div>
+                  <div className="flex gap-2 ml-4">
+                    <button 
+                      onClick={() => handleRespondBooking(booking.id, 'accept')}
+                      className="flex items-center gap-1 px-4 py-2 bg-green-600 text-white rounded-md hover:bg-green-700 transition-colors text-sm font-medium"
+                    >
+                      <Check className="w-4 h-4" /> Accept
+                    </button>
+                    <button 
+                      onClick={() => handleRespondBooking(booking.id, 'reject')}
+                      className="flex items-center gap-1 px-4 py-2 bg-red-100 text-red-700 rounded-md hover:bg-red-200 transition-colors text-sm font-medium"
+                    >
+                      <X className="w-4 h-4" /> Reject
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
         </div>
       </div>
     </div>
